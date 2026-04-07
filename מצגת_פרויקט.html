@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Security Reverse Proxy - מצגת פרויקט</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background: #1a1a2e; color: #eee; overflow-x: hidden; }
+        .slide { min-height: 100vh; padding: 60px 80px; display: flex; flex-direction: column; justify-content: center; }
+        .slide h1 { font-size: 2.5em; margin-bottom: 20px; color: #00d9ff; border-bottom: 3px solid #00d9ff; padding-bottom: 10px; }
+        .slide h2 { font-size: 1.6em; margin: 25px 0 15px; color: #7ee8fa; }
+        .slide p, .slide li { font-size: 1.15em; line-height: 1.8; margin-bottom: 10px; }
+        .slide ul { margin-right: 30px; margin-bottom: 20px; }
+        .slide table { width: 100%; border-collapse: collapse; margin: 20px 0; font-size: 1em; }
+        .slide th, .slide td { border: 1px solid #444; padding: 12px 15px; text-align: right; }
+        .slide th { background: #16213e; color: #00d9ff; }
+        .slide tr:nth-child(even) { background: #16213e33; }
+        .badge { display: inline-block; padding: 4px 12px; border-radius: 6px; font-weight: bold; margin-left: 8px; }
+        .badge-allow { background: #00c853; color: #000; }
+        .badge-block { background: #ff1744; color: #fff; }
+        .badge-ratelimit { background: #ffab00; color: #000; }
+        .flow-box { display: flex; align-items: center; justify-content: center; gap: 20px; margin: 30px 0; flex-wrap: wrap; }
+        .flow-box span { background: #16213e; padding: 20px 30px; border-radius: 10px; border: 2px solid #00d9ff; font-size: 1.2em; }
+        .flow-arrow { font-size: 2em; color: #00d9ff; }
+        .code { background: #0d1117; padding: 15px 20px; border-radius: 8px; font-family: 'Consolas', monospace; font-size: 0.95em; margin: 15px 0; overflow-x: auto; }
+        .nav { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 15px; z-index: 100; }
+        .nav button { padding: 10px 25px; background: #00d9ff; color: #1a1a2e; border: none; border-radius: 8px; cursor: pointer; font-size: 1em; font-weight: bold; }
+        .nav button:hover { background: #7ee8fa; }
+        .slide-num { position: fixed; top: 20px; left: 20px; color: #666; font-size: 0.9em; }
+        .highlight { background: linear-gradient(120deg, #00d9ff22, #7ee8fa22); padding: 2px 8px; border-radius: 4px; }
+        .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items: start; }
+        @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } .slide { padding: 40px 30px; } }
+    </style>
+</head>
+<body>
+    <div class="slide" id="slide1">
+        <div class="slide-num">1 / 12</div>
+        <h1>Security Reverse Proxy</h1>
+        <h2>פרויקט הגנת סייבר – מקרי בוחן</h2>
+        <p style="margin-top: 30px; font-size: 1.2em;">פרוקסי הפועל כמתווך אבטחה בין הלקוח לשרת המקורי. כל בקשה נבדקת לפני העברה.</p>
+        <ul>
+            <li><strong>ALLOW</strong> – הבקשה עברה את כל הבדיקות ומועברת לשרת</li>
+            <li><strong>BLOCK</strong> – הבקשה נחסמת (403)</li>
+            <li><strong>RATE_LIMIT</strong> – הבקשה נחסמת עקב הגבלת קצב (429)</li>
+        </ul>
+    </div>
+
+    <div class="slide" id="slide2">
+        <div class="slide-num">2 / 12</div>
+        <h1>ארכיטקטורה</h1>
+        <div class="flow-box">
+            <span>לקוח (Client)</span>
+            <span class="flow-arrow">→</span>
+            <span>Proxy (פורט 8081)</span>
+            <span class="flow-arrow">→</span>
+            <span>Origin (פורט 8001)</span>
+        </div>
+        <p><strong>כל התעבורה עוברת דרך הפרוקסי.</strong> הלקוח לא מתחבר ישירות ל-Origin.</p>
+        <h2>מבנה הפרויקט</h2>
+        <ul>
+            <li><code>proxy_app/</code> – לוגיקת הפרוקסי, מנוע חוקים, rate limiting</li>
+            <li><code>origin_app/</code> – שרת דמו לבדיקות</li>
+            <li><code>inspector.py</code> – מנוע הבדיקות</li>
+            <li><code>rules.py</code> – חוקי E1–E4 (השראה מ-Equifax)</li>
+        </ul>
+    </div>
+
+    <div class="slide" id="slide3">
+        <div class="slide-num">3 / 12</div>
+        <h1>תרשים זרימה</h1>
+        <div class="code">
+            בקשה נכנסת → בדיקת Rate Limit (B1/B2) → בדיקת Content-Type (E2/E3) → בדיקת Multipart (E1)
+            <br><br>
+            ✓ כולן עברו → ALLOW → העברה ל-Origin → תגובה ללקוח
+            <br>
+            ✗ אחת נכשלה → BLOCK/RATE_LIMIT → תגובת שגיאה ישירה מהפרוקסי
+        </div>
+        <h2>סדר הרצת הבדיקות</h2>
+        <ol style="margin-right: 30px; font-size: 1.1em;">
+            <li>B1 / B2 – הגבלת קצב</li>
+            <li>E2 – Content-Type חשוד</li>
+            <li>E3 – פירוק Content-Type</li>
+            <li>E1 – אימות Boundary ב-multipart</li>
+        </ol>
+    </div>
+
+    <div class="slide" id="slide4">
+        <div class="slide-num">4 / 12</div>
+        <h1>בדיקות הגבלת קצב (B1, B2)</h1>
+        <table>
+            <tr>
+                <th>קוד</th>
+                <th>מה נבדק</th>
+                <th>תוצאה</th>
+                <th>סף</th>
+            </tr>
+            <tr>
+                <td><span class="badge badge-ratelimit">B1_RATE_LIMIT_EXCEEDED</span></td>
+                <td>מספר בקשות לדקה לכל IP ולכל endpoint</td>
+                <td>429</td>
+                <td>60 בקשות/דקה (ברירת מחדל)</td>
+            </tr>
+            <tr>
+                <td><span class="badge badge-ratelimit">B2_TEMPORARY_BLOCK</span></td>
+                <td>חסימה זמנית אחרי הפרות חוזרות (BLOCK)</td>
+                <td>429</td>
+                <td>5 הפרות → חסימה ל-5 דקות</td>
+            </tr>
+        </table>
+        <h2>מתי מצליח / מתי נכשל</h2>
+        <p><span class="badge badge-allow">מצליח</span> – פחות מ-60 בקשות לדקה, IP לא בחסימה</p>
+        <p><span class="badge badge-block">נכשל</span> – מעל הסף, או IP שחסם 5+ פעמים</p>
+    </div>
+
+    <div class="slide" id="slide5">
+        <div class="slide-num">5 / 12</div>
+        <h1>בדיקה E1 – Boundary Validation</h1>
+        <h2>מה נבדק</h2>
+        <p>בקשות <code>multipart/form-data</code> חייבות לכלול boundary תקין.</p>
+        <ul>
+            <li>פרמטר <code>boundary</code> ב-Content-Type</li>
+            <li>אורך 10–200 תווים</li>
+            <li>תווים מותרים: אותיות, ספרות, <code>-</code>, <code>_</code></li>
+            <li>ה-boundary חייב להופיע בגוף הבקשה</li>
+        </ul>
+        <h2>מתי מצליח / מתי נכשל</h2>
+        <p><span class="badge badge-allow">מצליח</span> – multipart תקין עם boundary בגוף</p>
+        <p><span class="badge badge-block">נכשל</span> – multipart בלי boundary, או boundary לא בגוף</p>
+        <div class="code">curl -X POST .../upload -H "Content-Type: multipart/form-data" -d "x"  → BLOCK (E1)</div>
+    </div>
+
+    <div class="slide" id="slide6">
+        <div class="slide-num">6 / 12</div>
+        <h1>בדיקה E2 – Suspicious Content-Type</h1>
+        <h2>מה נבדק</h2>
+        <p>דפוסים חשודים ב-Content-Type שמרמזים על הזרקת קוד.</p>
+        <ul>
+            <li><code>${</code>, <code>%{</code>, <code>#{</code> – ביטויים (OGNL, EL)</li>
+            <li><code>&lt;%</code>, <code>&lt;?</code> – תבניות JSP</li>
+            <li><code>\r\n</code>, <code>\n</code>, <code>\r</code> – הזרקת CRLF</li>
+            <li>אורך מעל 256 תווים</li>
+        </ul>
+        <h2>מתי מצליח / מתי נכשל</h2>
+        <p><span class="badge badge-allow">מצליח</span> – Content-Type רגיל, ללא דפוסים חשודים</p>
+        <p><span class="badge badge-block">נכשל</span> – Content-Type עם <code>${malicious}</code> או דפוסים דומים</p>
+        <div class="code">Content-Type: multipart/form-data; boundary=${malicious}  → BLOCK (E2)</div>
+    </div>
+
+    <div class="slide" id="slide7">
+        <div class="slide-num">7 / 12</div>
+        <h1>בדיקה E3 – Strict Content-Type Parsing</h1>
+        <h2>מה נבדק</h2>
+        <p>פירוק תקין של ה-Content-Type. מבנה נדרש: <code>type/subtype; param=value</code></p>
+        <ul>
+            <li>media type תקין (ללא רווחים)</li>
+            <li>פרמטרים בפורמט <code>name=value</code></li>
+        </ul>
+        <h2>מתי מצליח / מתי נכשל</h2>
+        <p><span class="badge badge-allow">מצליח</span> – Content-Type בפורמט תקין</p>
+        <p><span class="badge badge-block">נכשל</span> – מבנה שבור, למשל: <code>multipart/form-data invalid stuff</code></p>
+    </div>
+
+    <div class="slide" id="slide8">
+        <div class="slide-num">8 / 12</div>
+        <h1>בדיקה E4 – Strict Mode</h1>
+        <h2>מה נבדק</h2>
+        <p>נתיבים רגישים (endpoints של Struts/Java) מקבלים בדיקות מחמירות יותר.</p>
+        <ul>
+            <li>סיומת <code>.action</code>, <code>.do</code>, <code>.struts</code></li>
+            <li>במצב מחמיר: boundary מקסימלי 100, Content-Type מקסימלי 128</li>
+        </ul>
+        <h2>מתי מצליח / מתי נכשל</h2>
+        <p><span class="badge badge-allow">מצליח</span> – E4 לא חוסם, רק מחמיר את E1–E3</p>
+        <p>דוגמה: <code>/api/submit.action</code> → מצב מחמיר</p>
+    </div>
+
+    <div class="slide" id="slide9">
+        <div class="slide-num">9 / 12</div>
+        <h1>טבלת סיכום – הצלחה vs חסימה</h1>
+        <table>
+            <tr>
+                <th>סוג בקשה</th>
+                <th>תוצאה</th>
+                <th>קוד</th>
+                <th>סיבת חסימה</th>
+            </tr>
+            <tr>
+                <td>GET /health</td>
+                <td><span class="badge badge-allow">ALLOW</span></td>
+                <td>200</td>
+                <td>—</td>
+            </tr>
+            <tr>
+                <td>POST /echo (JSON)</td>
+                <td><span class="badge badge-allow">ALLOW</span></td>
+                <td>200</td>
+                <td>—</td>
+            </tr>
+            <tr>
+                <td>POST /upload (multipart תקין)</td>
+                <td><span class="badge badge-allow">ALLOW</span></td>
+                <td>200</td>
+                <td>—</td>
+            </tr>
+            <tr>
+                <td>POST multipart בלי boundary</td>
+                <td><span class="badge badge-block">BLOCK</span></td>
+                <td>403</td>
+                <td>E1_BOUNDARY_MISSING</td>
+            </tr>
+            <tr>
+                <td>POST Content-Type עם ${}</td>
+                <td><span class="badge badge-block">BLOCK</span></td>
+                <td>403</td>
+                <td>E2_SUSPICIOUS_CONTENT_TYPE</td>
+            </tr>
+            <tr>
+                <td>הרבה בקשות בדקה</td>
+                <td><span class="badge badge-ratelimit">RATE_LIMIT</span></td>
+                <td>429</td>
+                <td>B1_RATE_LIMIT_EXCEEDED</td>
+            </tr>
+            <tr>
+                <td>5+ הפרות מאותו IP</td>
+                <td><span class="badge badge-ratelimit">RATE_LIMIT</span></td>
+                <td>429</td>
+                <td>B2_TEMPORARY_BLOCK</td>
+            </tr>
+        </table>
+    </div>
+
+    <div class="slide" id="slide10">
+        <div class="slide-num">10 / 12</div>
+        <h1>קישור ל-Equifax</h1>
+        <h2>CVE-2017-5638 – Apache Struts</h2>
+        <p>החולשה שנוצלה בדליפת Equifax (2017) התבססה על:</p>
+        <ul>
+            <li>Content-Type מעוצב בצורה לא תקינה</li>
+            <li>הזרקת ביטויי OGNL דרך ה-header</li>
+            <li>חולשות ב-parsing של multipart</li>
+        </ul>
+        <h2>התאמה לבדיקות שלנו</h2>
+        <table>
+            <tr><th>חולשה</th><th>בדיקה שלנו</th></tr>
+            <tr><td>boundary חסר/לא תקין</td><td>E1</td></tr>
+            <tr><td>הזרקת ${} ב-Content-Type</td><td>E2</td></tr>
+            <tr><td>פורמט Content-Type שבור</td><td>E3</td></tr>
+            <tr><td>endpoints רגישים (.action, .do)</td><td>E4</td></tr>
+        </table>
+    </div>
+
+    <div class="slide" id="slide11">
+        <div class="slide-num">11 / 12</div>
+        <h1>הרצה והדגמה</h1>
+        <h2>פקודות להפעלה</h2>
+        <div class="code">
+            # חלון 1 – Origin<br>
+            python run_origin.py<br><br>
+            # חלון 2 – Proxy<br>
+            python run_proxy.py
+        </div>
+        <h2>פקודות CURL לבדיקה</h2>
+        <div class="code">
+            curl http://127.0.0.1:8081/health                    → ALLOW<br>
+            curl -X POST .../upload -H "Content-Type: multipart/form-data" -d "x"  → BLOCK (E1)<br>
+            curl -X POST .../echo -H "Content-Type: ...; boundary=${x}" -d "x"     → BLOCK (E2)
+        </div>
+    </div>
+
+    <div class="slide" id="slide12">
+        <div class="slide-num">12 / 12</div>
+        <h1>סיכום</h1>
+        <ul>
+            <li>פרוקסי אבטחה עם מנוע חוקים (Inspector)</li>
+            <li>בדיקות Rate Limit (B1, B2) – הגנה מפני DDoS וסריקה</li>
+            <li>בדיקות Multipart (E1–E4) – השראה מ-Equifax / Struts</li>
+            <li>לוגים מובנים ב-JSON עם צבעים ב-CMD</li>
+            <li>תגובות ברורות: 200 / 403 / 429</li>
+        </ul>
+        <h2 style="margin-top: 40px;">תודה על ההאזנה</h2>
+    </div>
+
+    <div class="nav">
+        <button onclick="prevSlide()">← הקודם</button>
+        <button onclick="nextSlide()">הבא →</button>
+    </div>
+
+    <script>
+        let current = 1;
+        const total = 12;
+        function show(n) {
+            current = Math.max(1, Math.min(n, total));
+            document.querySelectorAll('.slide').forEach((s, i) => {
+                s.style.display = i + 1 === current ? 'flex' : 'none';
+            });
+        }
+        function nextSlide() { show(current + 1); }
+        function prevSlide() { show(current - 1); }
+        document.addEventListener('keydown', e => {
+            if (e.key === 'ArrowRight' || e.key === ' ') nextSlide();
+            if (e.key === 'ArrowLeft') prevSlide();
+        });
+        show(1);
+    </script>
+</body>
+</html>
